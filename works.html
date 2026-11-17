@@ -4,35 +4,51 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title></title>
-  
-  <!-- Vercel Analytics 脚本 -->
-  <script>
-    window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
-  </script>
-  <script defer src="/_vercel/insights/script.js"></script>
-  
   <style>
-    /* 保持纯白背景，如果你想用深色，改成 #0f1115 */
     html, body {
       margin: 0;
       padding: 0;
       height: 100%;
-      background-color: #ffffff; 
+      background-color: #ffffff;
       overflow: hidden;
     }
   </style>
 </head>
 <body>
   <script>
-    // 1. 记录自定义事件
-    if (window.va) {
-      window.va('event', { name: 'redirect_to_feishu' });
+    window.va = window.va || function () {
+      (window.vaq = window.vaq || []).push(arguments);
+    };
+
+    // 脚本加载后会处理队列，并自动记录页面浏览量。
+    window.va('event', { name: 'redirect_to_feishu' });
+
+    const analyticsReady = new Promise(function (resolve) {
+      const script = document.createElement('script');
+      script.src = '/_vercel/insights/script.js';
+      script.async = true;
+
+      script.onload = function () {
+        // 给脚本初始化和发起上报留出时间，不代表后台已确认接收。
+        setTimeout(resolve, 300);
+      };
+      script.onerror = resolve;
+      document.head.appendChild(script);
+    });
+
+    // 加载失败或长期无响应时，访客仍能继续打开作品。
+    const timeout = new Promise(function (resolve) {
+      setTimeout(resolve, 5000);
+    });
+
+    function redirectToFeishu() {
+      window.location.replace('https://my.feishu.cn/wiki/WV8VwyiuWiu9bykEI4Tcwp0tnRh');
     }
-    
-    // 2. 短暂延迟后跳转，确保请求发出
-    setTimeout(function() {
-      window.location.replace("https://my.feishu.cn/wiki/WV8VwyiuWiu9bykEI4Tcwp0tnRh");
-    }, 200); 
+
+    Promise.race([analyticsReady, timeout]).then(redirectToFeishu, redirectToFeishu);
   </script>
+  <noscript>
+    <a href="https://my.feishu.cn/wiki/WV8VwyiuWiu9bykEI4Tcwp0tnRh">查看作品</a>
+  </noscript>
 </body>
 </html>

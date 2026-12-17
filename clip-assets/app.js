@@ -147,18 +147,19 @@ function send(p,msg) {
 function broadcast(msg,except) {
   for(const p of peers.values()) if(p.auth && p!==except) send(p,msg);
 }
-function drop(p) {
+function drop(p,reason='') {
   if(!peers.delete(p.id))return;
   p.auth=false;p.parts=[];p.bytes=0;
   clearTimeout(p.timeout);
   p.pc.close();
   if(stopped) return;
   if(!host && !p.checked) {
+    if(reason)return stop('没有建立局域网连接',reason,true);
     if(!p.answered)return stop('创建页没有响应',networkHint,true);
     if(limited || p.noRemoteRoute)return stop('浏览器未提供局域网地址','请检查两端浏览器的本地网络权限，或换用其他浏览器重试。',true);
     return stop('设备之间无法直连',networkHint+failHint,true);
   }
-  if(host && !p.checked && !limited)connectionHint='有设备未能直连。'+networkHint;
+  if(host && !p.checked && !limited)connectionHint=reason || '有设备未能直连。'+networkHint;
   if(!host) return stop('连接已断开','请确认创建页仍然打开，且两台设备在同一局域网内。',true);
   status(); broadcast({type:'count',n:count()});
 }
@@ -179,9 +180,10 @@ function receive(p,frame) {
 function attach(p,dc) {
   if(p.dc || dc.label!=='clip' || !dc.ordered) {dc.close();return;}
   p.dc=dc;dc.binaryType='arraybuffer';
-  dc.onclose=dc.onerror=()=>drop(p);
+  dc.onclose=()=>drop(p,'对方的连接已关闭。请确认创建页保持打开，检查两端的本地网络权限。');
+  dc.onerror=()=>drop(p,'本地数据通道未能打开。'+networkHint);
   dc.onmessage=e=>{
-    if(!(e.data instanceof ArrayBuffer) || e.data.byteLength>12001)return drop(p);
+    if(!Number.isSafeInteger(e.data?.byteLength) || e.data.byteLength>12001)return drop(p,'浏览器不支持此数据格式。');
     if(!p.checked) { if(!host && p.early.length<54) p.early.push(e.data); return; }
     try {Promise.resolve(receive(p,e.data)).catch(()=>drop(p));}catch{drop(p);}
   };
@@ -191,16 +193,23 @@ function attach(p,dc) {
     const ice=p.pc.sctp?.transport?.iceTransport;
     const pair=ice?.getSelectedCandidatePair?.();
     for (const c of [pair?.local,pair?.remote]) {
-      if(c && (c.type==='relay' || c.type==='srflx' || c.address && !ClipWire.local(c.address))) return drop(p);
+      if(!c)continue;
+      if(c.type==='relay' || c.type==='srflx')return drop(p,'检测到非直连路径，已停止传输。');
+      const addr=c.address;
+      if(addr && addr!=='0.0.0.0' && addr!=='::' && addr!=='::1' && addr!=='127.0.0.1' && !ClipWire.local(addr)) {
+        const which=c===pair.local?'本机':'对方';
+        const kind=addr.includes(':')?'IPv6':/^[0-9.]+$/.test(addr)?'IPv4':'网络';
+        return drop(p,which+'的 '+kind+' 地址不在允许的本地范围内。请检查网络或 VPN 设置。');
+      }
     }
-    if (p.noRemoteRoute && !ClipWire.local(pair?.remote?.address)) return drop(p);
+    if(p.noRemoteRoute && !ClipWire.local(pair?.remote?.address))return drop(p,'无法确认对方的本地地址，已停止传输。');
     if(!alive() || !peers.has(p.id))return;
     p.checked=true;clearTimeout(p.timeout);
     if(host) authenticate(p);
     else for(const data of p.early) dc.onmessage({data});
     p.early=[];
   }
-  dc.onopen=()=>connected().catch(()=>drop(p));
+  dc.onopen=()=>connected().catch(()=>drop(p,'浏览器无法验证直连路径。'));
   if(dc.readyState==='open') dc.onopen();
 }
 function makePeer(id) {
@@ -208,8 +217,8 @@ function makePeer(id) {
   const p={id,pc,auth:false,parts:[],early:[],bytes:0,attempts:0};
   peers.set(id,p);
   p.timeout=setTimeout(()=>drop(p),host?30000:45000);
-  pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')drop(p);};
-  pc.oniceconnectionstatechange=()=>{if(pc.iceConnectionState==='failed')drop(p);};
+  pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')drop(p,'设备协商连接失败。'+networkHint);};
+  pc.oniceconnectionstatechange=()=>{if(pc.iceConnectionState==='failed')drop(p,'两端无法互访。'+networkHint);};
   if(host)pc.ondatachannel=e=>attach(p,e.channel);
   else attach(p,pc.createDataChannel('clip',{ordered:true}));
   return p;

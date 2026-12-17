@@ -24,8 +24,8 @@ function readForm(html,op) {
   const startURL=await request('',null,'',{},303);
   const name=startURL.location.slice(1);
   const home=plain((await request(name)).html);
-  a.match(home,/<title>Kindle 云剪贴板 · Karik<\/title>/);
-  a.match(home,/Kindle 云剪贴板<\/h1>/);
+  a.match(home,/<title>简贴板 · Karik<\/title>/);
+  a.match(home,/简贴板<\/h1>/);
   const start=readForm(home,'save');
   a.equal(start.path,'/'+name);
   a.doesNotMatch(home,/输入短码|name="open"/);
@@ -35,7 +35,7 @@ function readForm(html,op) {
   const saved=await request(name,{...start.values,text:startText},'',{},303);
   a.equal(saved.location,startURL.location);
   const display=plain((await request(name)).html);
-  a.match(display,/Kindle 云剪贴板<\/h1>/);
+  a.match(display,/简贴板<\/h1>/);
   a.match(display,/测试 Kindle/);
   a.match(display,/href="https:\/\/karik.wang\/clip"/);
   a.doesNotMatch(display,/WebRTC|canvas|WebSocket|onclick|<script|正在建立/);

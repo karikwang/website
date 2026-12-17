@@ -14,7 +14,7 @@
       a === 192 && b === 168 || a === 169 && b === 254);
   };
 
-  function clean(sdp) {
+  function clean(sdp, allowPassive = false) {
     if (typeof sdp !== 'string' || sdp.length > 12000) return null;
     const lines = [], types = new Set();
     let candidates = 0;
@@ -41,7 +41,13 @@
         lines.push(line);
       }
     }
-    if (!candidates || !['media','a=ice-pwd','a=ice-ufrag','a=fingerprint'].every(k=>types.has(k))) return null;
+    // An endpoint that advertises no routes can initiate a check towards the
+    // other endpoint's LAN-only address. Never use public or relay candidates.
+    if (!candidates && allowPassive && !sdp.includes('a=candidate:')) {
+      const end = lines.indexOf('a=end-of-candidates');
+      if (end>=0) lines.splice(end,1);
+    } else if (!candidates) return null;
+    if (!['media','a=ice-pwd','a=ice-ufrag','a=fingerprint','a=sctp-port','a=mid','a=setup'].every(k=>types.has(k))) return null;
     return lines.join('\r\n') + '\r\n';
   }
   const api = {local, clean};

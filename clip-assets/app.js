@@ -11,6 +11,8 @@ const random = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 const unhex = s => Uint8Array.from(s.match(/../g),x=>parseInt(x,16));
 const delay = ms => new Promise(done=>setTimeout(done,ms));
 const peers = new Map();
+let limited=false;
+const hasRoute=sdp=>sdp?.includes('a=candidate:');
 let secret, room = host ? '' : route, url, deadline = 0, stopped = false, unavailable = false;
 let boardOpen = false, passKey, salt, guest, challenge, toastTimer, pollTimer, saveTimer;
 let editing = false, revision = 0, sequence = 0, submitting = false, mode = '';
@@ -27,6 +29,7 @@ function status() {
   $('status').textContent = total ? '已连接 · '+(host ? total+1 : guest?.count || 2)+' 台设备'
     : unavailable ? '正在恢复配对服务…' : '等待连接';
   $('status').parentElement.classList.toggle('online',total>0);
+  $('warning').hidden = !limited || total>0;
   $('lock').hidden = !host || !boardOpen;
   $('lock').classList.toggle('protected',!!passKey);
   $('lock').querySelector('span').textContent = passKey ? '已设密码' : '设置密码';
@@ -146,6 +149,7 @@ function drop(p) {
   clearTimeout(p.timeout);
   p.pc.close();
   if(stopped) return;
+  if(!host && !p.checked) return stop('无法建立局域网连接','请确认创建页仍在前台，并允许浏览器访问本地网络。也可以在 Safari 或 Chrome 中打开链接。',true);
   if(!host) return stop('连接已断开','请确认创建页仍然打开，且两台设备在同一局域网内。',true);
   status(); broadcast({type:'count',n:count()});
 }
@@ -168,7 +172,7 @@ function attach(p,dc) {
   p.dc=dc;dc.binaryType='arraybuffer';
   dc.onclose=dc.onerror=()=>drop(p);
   dc.onmessage=e=>{
-    if(!p.checked) { if(!host && p.early.length<3) p.early.push(e.data); return; }
+    if(!p.checked) { if(!host && p.early.length<54) p.early.push(e.data); return; }
     try {Promise.resolve(receive(p,e.data)).catch(()=>drop(p));}catch{drop(p);}
   };
   async function connected(){
@@ -179,6 +183,7 @@ function attach(p,dc) {
     for (const c of [pair?.local,pair?.remote]) {
       if(c && (c.type==='relay' || c.type==='srflx' || c.address && !ClipWire.local(c.address))) return drop(p);
     }
+    if (!hasRoute(p.pc.remoteDescription?.sdp) && !ClipWire.local(pair?.remote?.address)) return drop(p);
     if(!alive() || !peers.has(p.id))return;
     p.checked=true;clearTimeout(p.timeout);
     if(host) authenticate(p);
@@ -204,13 +209,30 @@ async function localDescription(pc,description) {
   if(pc.iceGatheringState!=='complete') await Promise.race([delay(3500),new Promise(done=>{
     pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete')done();};
   })]);
-  const sdp=ClipWire.clean(pc.localDescription.sdp);
+  const raw=pc.localDescription.sdp;
+  const sdp=ClipWire.clean(raw,true);
   if(!sdp) throw new Error('lan');
   return sdp;
 }
+async function checkLan() {
+  // No camera, microphone, external ICE service, or persistent identifiers.
+  const pc=new RTCPeerConnection({iceServers:[]});
+  try {
+    pc.createDataChannel('clip');
+    const local=await localDescription(pc,await pc.createOffer());
+    limited=!hasRoute(local);
+    if(limited) $('warning').textContent='当前浏览器未提供局域网地址。若连接不上，请用 Safari 或 Chrome 打开本页。';
+  } catch {
+    limited=true;
+    $('warning').textContent='未找到可用的局域网地址。请检查本地网络权限，或用其他浏览器打开本页。';
+  } finally {
+    pc.close();
+    if(alive())status();
+  }
+}
 async function answer({id,sdp}) {
   if(!alive() || peers.size>=8 || peers.has(id))return;
-  const clean=ClipWire.clean(sdp);
+  const clean=ClipWire.clean(sdp,true);
   if(!clean)return;
   const p=makePeer(id);
   try {
@@ -249,14 +271,15 @@ async function connect() {
   showNotice('正在连接 '+room,'请保持创建页打开，并连接到同一局域网。');
   const p=guest=makePeer('host');
   const sdp=await localDescription(p.pc,await p.pc.createOffer());
+  if(!hasRoute(sdp))$('detail').textContent='浏览器未提供局域网地址，正在尝试连接对方的本地地址。';
   for(let i=0; i<28 && alive(); i++){
     if(i%7===0) await api('offer',{sdp});
     await delay(850);
     if(!alive())return;
     const result=await api('take');
     if(result.sdp) {
-      const clean=ClipWire.clean(result.sdp);
-      if(!clean) throw new Error('lan');
+      const clean=ClipWire.clean(result.sdp,true);
+      if(!clean || !hasRoute(clean) && !hasRoute(sdp)) throw new Error('lan');
       await p.pc.setRemoteDescription({type:'answer',sdp:clean});
       return;
     }
@@ -513,7 +536,7 @@ async function start(){
       if(!alive())return;
       if(!validName(result.room))throw new Error('invalid');
       room=result.room;deadline=Date.now()+IDLE;
-      openBoard();schedule(300);
+      openBoard();schedule(300);checkLan();
     }else if(validName(room)) await connect();
     else stop('地址不正确','请检查分享链接中的两个单词。');
   }catch(e){

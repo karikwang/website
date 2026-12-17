@@ -8,10 +8,10 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>剪贴板 · Karik</title>
 <link rel="icon" href="/clip-assets/paper.svg">
-<link rel="stylesheet" href="/clip-assets/style.css">
+<link rel="stylesheet" href="/clip-assets/style.css?v=2">
 <script defer src="/clip-assets/qr.js"></script>
-<script defer src="/clip-assets/wire.js"></script>
-<script defer src="/clip-assets/app.js"></script>
+<script defer src="/clip-assets/wire.js?v=2"></script>
+<script defer src="/clip-assets/app.js?v=2"></script>
 </head>
 <body>
 <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -48,6 +48,7 @@
       </div>
     </div>
   </div>
+  <p id="warning" role="status" hidden></p>
   <footer>
     <div><svg><use href="#i-timer"/></svg><span>闲置 <time id="timer">15:00</time> 后销毁</span><span id="keep">请保持本页打开</span></div>
     <button id="end"><svg><use href="#i-trash"/></svg><span>立即销毁</span></button>

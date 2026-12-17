@@ -59,7 +59,7 @@ module.exports = async function handler(req,res) {
     const liveOffers = async () => ((await cache.get(queue)) || []).filter(o=>o.until>now);
     const answer = ticket => 'answer:' + record.key + ':' + ticket;
     if (op === 'offer') {
-      const sdp = clean(b.sdp);
+      const sdp = clean(b.sdp,true);
       if (!sdp) return reply(400);
       const entries = await liveOffers();
       if (!entries.some(o=>o.id===key)) {
@@ -79,7 +79,7 @@ module.exports = async function handler(req,res) {
       return reply(200);
     }
     if (op === 'answer') {
-      const sdp = clean(b.sdp);
+      const sdp = clean(b.sdp,true);
       if (!sdp || !token(id)) return reply(400);
       const entries = await liveOffers();
       if (!entries.some(o=>o.id===id)) return reply(409);

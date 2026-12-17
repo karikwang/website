@@ -1,69 +1,61 @@
-const {handler,sdp,map,advance}=require('./server.cjs');
-const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
-const source=fs.readFileSync(require('node:path').join(__dirname,'../../clip-assets/app.js'),'utf8');
-const nodeCrypto=require('node:crypto').webcrypto;
-const wire=require('../../clip-assets/wire');
-const bodyLog=[];
-function makeNode(){
- return {open:false,hidden:true,value:'',textContent:'',setAttribute(){},classList:{toggle(){}},children:{},addEventListener(){},
-  querySelector(k){return this.children[k]??=makeNode()}, getContext(){return {fillRect(){}}},focus(){},select(){},showModal(){this.open=true},close(){this.open=false}};
+'use strict';
+const a = require('node:assert/strict');
+const fs = require('node:fs');
+const {request} = require('./server.cjs');
+const matrix = require('../../lib/clip/qr');
+const {inflateSync} = require('node:zlib');
+const names = require('../../lib/clip/names');
+const routing = require('../../vercel.json').rewrites;
+
+// A small HTML-only client. Follow the actual form actions and links without
+// executing any JavaScript, allowing cookies or having a live creator tab.
+const plain = text => text.replace(/<script[\s\S]*?<\/script>/ig,'');
+function readForm(html,op) {
+  const form = plain(html).match(/<form action="([^"]+)"[^>]*method="post"[^>]*>([\s\S]+?)<\/form>/);
+  a.ok(form);
+  const values = Object.fromEntries([...form[2].matchAll(/type="hidden" name="(\w+)" value="(\w+)"/g)].map(m=>[m[1],m[2]]));
+  a.equal(values.op,op);
+  a.match(form[2],/textarea name="text"/);
+  a.match(form[2],/type="submit"/);
+  return {path:form[1],values};
 }
-function page(path){
- const nodes={},hooks={},clocks=[];
- const $=k=>nodes[k]??=Object.assign(makeNode(),{parentElement:makeNode()});
- const win={setTimeout:(fn,ms)=>{let t=setTimeout(fn,ms);t.unref();return t},setInterval:fn=>clocks.push(fn),clearTimeout,location:{origin:'https://go.karik.wang',host:'go.karik.wang',pathname:path},
-  Date,ArrayBuffer,Uint8Array,TextEncoder,TextDecoder,AbortController,crypto:nodeCrypto,isSecureContext:true,RTCPeerConnection:class{createDataChannel(){}async createOffer(){return {sdp}}async setLocalDescription(d){this.localDescription=d;this.iceGatheringState='complete'}close(){}},ClipWire:wire,ClipQR:()=>[],
-  async fetch(url,opts){
-   assert.equal(url,'/api/clip');bodyLog.push(opts.body);
-   const res={setHeader(){},status(s){this.code=s;return this},json(obj){return {ok:this.code===200,status:this.code,json:()=>obj}}};
-   return handler({method:'POST',body:JSON.parse(opts.body),headers:{host:'go.karik.wang',origin:'https://go.karik.wang','x-vercel-forwarded-for':'10.0.0.1','content-type':'application/json'}},res)
-  },document:{getElementById:$,addEventListener:(e,cb)=>hooks[e]=cb},addEventListener:(e,cb)=>hooks[e]=cb};
- win.window=win;
- // Expose test handles in this isolated VM only. Production assets stay unmodified.
- vm.runInNewContext(source.replace('start();\n})();',`window.test={start,attach,peers,receive,openBoard,flush,poll,activity,alive,routeHelp,showPairing,get name(){return room},get left(){return remaining()},get stopped(){return stopped},set guest(p){guest=p},get revision(){return revision}, get protected(){return !!passKey}};})();`),win);
- return {$,test:win.test,hooks,tick(){clocks.forEach(f=>f())}};
-}
-const wait=ms=>new Promise(r=>setTimeout(r,ms));
-function pair(a,b){
- function channel(){return {label:'clip',ordered:true,readyState:'open',bufferedAmount:0,send(bytes){setImmediate(()=>this.other.onmessage({data:bytes.buffer}))}}}
- let L=channel(),R=channel();L.other=R;R.other=L;
- function peer(id){return {id,parts:[],early:[],bytes:0,attempts:0,pc:{remoteDescription:{sdp},close(){}}}}
- let host=peer('guest'),guest=peer('host');
- a.test.peers.set('guest',host);b.test.peers.set('host',guest);b.test.guest=guest;b.test.attach(guest,R);a.test.attach(host,L);
-}
-const edit=(p,str)=>{p.$('text').value=str;p.$('text').oninput();p.test.flush()};
-const submit=(p,s)=>{p.$('field').value=s;return p.$('panel').onsubmit({preventDefault(){}})};
 (async()=>{
- const trial=page('/blue-owl'),ui=trial.test;
- assert.equal(ui.routeHelp(false,false),null);
- assert.match(ui.routeHelp(true,false)[0],/这台设备/);
- assert.match(ui.routeHelp(true,true)[0],/两端/);
- const pc={id:'host',answered:true,noRemoteRoute:true,pc:{close(){}}};
- ui.guest=pc;ui.peers.set(pc.id,pc);ui.showPairing(pc);
- assert.match(trial.$('heading').textContent,/创建端/);
- assert.match(trial.$('detail').textContent,/扫新码/);
- assert.match(trial.$('connecting').textContent,/15 秒/);
- advance(14001);trial.tick();assert.match(trial.$('connecting').textContent,/1 秒/);
- advance(999);trial.tick();
- assert(ui.stopped && trial.$('connecting').hidden && !trial.$('retry').hidden);
- assert.match(trial.$('heading').textContent,/创建端/);
- console.log('ok: host, guest and both-side hints, countdown and timeout on resume');
- let a=page('/clip');await a.test.start();let b=page('/'+a.test.name);
- assert.equal(a.test.left,900000);
- const long='飞行🍐\n'.repeat(18000);
- edit(a,long);pair(a,b);await wait(30);assert.equal(b.$('text').value===long,true);
- edit(b,'guest-test-3321');await wait(25);assert.equal(a.$('text').value,'guest-test-3321');
- console.log('ok: multi-frame UTF-8 and guest -> owner sync');
- a.$('lock').onclick();await submit(a,'local-pwd-test-only');await wait(25);
- assert(a.test.protected && b.$('board').hidden && b.$('text').value==='');
- await submit(b,'no-match');await wait(25);assert.equal(b.$('error').textContent,'密码不对，请重试。');
- await submit(b,'local-pwd-test-only');await wait(25);assert.equal(b.$('text').value,'guest-test-3321');
- console.log('ok: re-lock, incorrect and correct proofs');
- advance(895000);a.tick();b.tick();assert.equal(b.$('timer').textContent,'00:05');
- await a.test.poll();assert.equal(a.test.left,5000);edit(b,'expire-check-546');await wait(20);await a.test.poll();
- assert.equal(a.test.left,900000);advance(899999);
- a.tick();b.tick();assert(!a.test.stopped && !b.test.stopped);advance(1);a.tick();await wait(20);
- assert(a.test.stopped && b.test.stopped);assert(!a.$('text').value && !b.$('text').value && !a.test.protected);
- assert(!/expire-check|guest-test|local-pwd|飞行|no-match/.test(bodyLog.join('')+JSON.stringify([...map])));
- console.log('ok: deadline at 900000 ms, cleared on both clients, no password/text in requests or cache');
-})().catch(err=>{console.error(err);process.exitCode=1})
+  const startURL=await request('',null,'',{},303);
+  const name=startURL.location.slice(1);
+  const home=plain((await request(name)).html);
+  const start=readForm(home,'save');
+  a.equal(start.path,'/'+name);
+  a.doesNotMatch(home,/输入短码|name="open"/);
+  a.ok(home.includes('id="url" href="https://go.karik.wang/'+name+'"'));
+  a.ok(routing.some(r=>r.source==='/clip' && r.destination==='/api/clip'));
+  const startText='测试 Kindle\nhttps://karik.wang/clip';
+  const saved=await request(name,{...start.values,text:startText},'',{},303);
+  a.equal(saved.location,startURL.location);
+  const display=plain((await request(name)).html);
+  a.match(display,/测试 Kindle/);
+  a.match(display,/href="https:\/\/karik.wang\/clip"/);
+  a.doesNotMatch(display,/WebRTC|canvas|WebSocket|onclick|<script|正在建立/);
+  const url='https://go.karik.wang/'+name;
+  a.ok(display.includes('id="url" href="'+url+'"'));
+  const png=Buffer.from(display.match(/src="data:image\/png;base64,([^"]+)"/)[1],'base64');
+  const pixels=inflateSync(png.subarray(41,41+png.readUInt32BE(33)));
+  const expected=matrix(url);
+  const stride=expected.length+9;
+  for(let y=0;y<expected.length;y++) for(let x=0;x<expected.length;x++) {
+    a.equal(pixels[(y+4)*8*stride+x+5],expected[y][x]?0:255);
+  }
+  a.match(display,/name="op" value="edit"/);
+  a.doesNotMatch(display,/\?edit=|\?destroy=/);
+  const edit=readForm((await request(name,{op:'edit'})).html,'save');
+  a.equal(edit.path,'/'+name);
+  await request(name,{...edit.values,text:'Kindle 回传'},'',{},303);
+  a.match(plain((await request(name)).html),/Kindle 回传/);
+  const route = routing.find(r=>r.source.startsWith('/:note('));
+  const matches = new RegExp('^'+route.source.slice(6)+'$');
+  for(let i=0;i<5000;i++) {
+    const n=names.shortName(); a.ok(names.valid(n) && matches.test(n),n);
+  }
+  const source = fs.readFileSync(__dirname+'/../../clip-assets/app.js','utf8');
+  a.doesNotMatch(source,/fetch\(|WebSocket|RTCPeerConnection|XMLHttpRequest|setInterval/);
+  console.log('Passed: plain HTML (no JS/cookies), read/write, hyperlinks, inline PNG, 5000 short codes');
+})().catch(e=>{console.error(e);process.exitCode=1});

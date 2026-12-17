@@ -1,73 +1,9 @@
 {
   "rewrites": [
-    {
-      "source": "/works",
-      "destination": "/works.html"
-    },
-    {
-      "source": "/radar",
-      "destination": "/radar.html"
-    },
-    {
-      "source": "/clip",
-      "destination": "/clip.html"
-    },
-    {
-      "source": "/:pair([a-z]{2,5}-[a-z]{2,5})",
-      "destination": "/clip.html"
-    }
-  ],
-  "headers": [
-    {
-      "source": "/clip",
-      "headers": [
-        {
-          "key": "X-Robots-Tag",
-          "value": "noindex, nofollow, noarchive"
-        },
-        {
-          "key": "Cache-Control",
-          "value": "private, no-store"
-        },
-        {
-          "key": "X-Frame-Options",
-          "value": "DENY"
-        }
-      ]
-    },
-    {
-      "source": "/clip.html",
-      "headers": [
-        {
-          "key": "X-Robots-Tag",
-          "value": "noindex, nofollow, noarchive"
-        },
-        {
-          "key": "Cache-Control",
-          "value": "private, no-store"
-        },
-        {
-          "key": "X-Frame-Options",
-          "value": "DENY"
-        }
-      ]
-    },
-    {
-      "source": "/:pair([a-z]{2,5}-[a-z]{2,5})",
-      "headers": [
-        {
-          "key": "X-Robots-Tag",
-          "value": "noindex, nofollow, noarchive"
-        },
-        {
-          "key": "Cache-Control",
-          "value": "private, no-store"
-        },
-        {
-          "key": "X-Frame-Options",
-          "value": "DENY"
-        }
-      ]
-    }
+    { "source": "/works", "destination": "/works.html" },
+    { "source": "/radar", "destination": "/radar.html" },
+    { "source": "/clip", "destination": "/api/clip" },
+    { "source": "/:note([a-z]{2,5}-[a-z]{3}-[a-z]{2,5})", "destination": "/api/clip?note=:note" },
+    { "source": "/:legacy([a-z]{2,5}-[a-z]{2,5})", "destination": "/api/clip?note=:legacy" }
   ]
 }

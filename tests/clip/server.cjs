@@ -1,57 +1,106 @@
-const {strict:a}=require('node:assert');
-const crypto=require('node:crypto'), {clean,local,selected}=require('../../clip-assets/wire');
-const Module=require('node:module'),main=Module._load;
-let time=Date.now(); Date.now=()=>time;
-const map=new Map();
-let cache={set:async(k,v,{ttl})=>{map.set(k,{v:structuredClone(v),until:time+ttl*1000})},get:async k=>map.get(k)?.until>time?structuredClone(map.get(k)?.v):null,delete:async k=>map.delete(k)};
-Module._load=(p,...rest)=>p==='@vercel/functions'?{getCache:()=>cache}:main(p,...rest);
-const handler=require('../../api/clip');Module._load=main;
-const secret=()=>crypto.randomBytes(32).toString('hex');
-const owner=secret(),guest=secret(),attacker=secret();
-let room='';
-async function call(op,secret,extras={},expected=200,origin='https://go.karik.wang'){
- const res={status(s){this.s=s;return this},json(x){return x},setHeader(){}};
- const o=await handler({method:'POST',body:{op,room,secret,...extras},headers:{origin,host:'go.karik.wang','content-type':'application/json','x-vercel-forwarded-for':'10.10.0.2'}},res);
- a.equal(res.s,expected,op+':'+res.s+' expected '+expected);return o;
-}
-const sdp=['v=0','o=- 912384789 1 IN IP4 127.0.0.1','s=-','t=0 0','a=group:BUNDLE 0','a=msid-semantic: WMS','m=application 3456 UDP/DTLS/SCTP webrtc-datachannel','c=IN IP4 192.168.0.2','a=candidate:129975124 1 udp 2113937151 17a23e69-667a-43aa-99de-397cf59600bb.local 50994 typ host generation 0 network-cost 999','a=ice-ufrag:Lwf9','a=ice-pwd:031250MAbUlfxFR1K9aHbiGv','a=ice-options:trickle','a=fingerprint:sha-256 '+Array(32).fill('A0').join(':'),'a=setup:actpass','a=mid:0','a=sctp-port:5000','a=max-message-size:262144',''].join('\r\n');
-module.exports={call,sdp,handler,map,now:()=>time,advance:n=>time+=n};
-if(require.main===module)(async()=>{
-  for(const addr of ['192.168.1.1','10.0.0.4','172.16.1.1','172.31.255.1','fe80::88','fd20::13','random.local','169.254.2.1'])a.ok(local(addr),addr);
-  for(const addr of ['172.32.0.2','172.15.1.1','www.example.org','127.0.0.1','0.0.0.0','8.8.8.8','10.2.333.0','fd21:127::xxxx','::1','foo.local.test','2001:db8::1'])a.ok(!local(addr),addr);
-  const masked={type:'host',port:50994,address:'private-label'};
-  a(selected(masked,sdp)); a(!selected({...masked,port:4454},sdp)); a(!selected(masked,sdp.replace('.local ','.org ')));
-  const peer={...masked,type:'prflx'};
-  a(selected(peer,sdp));a(!selected({...peer,port:44},sdp));
-  a(!selected({...peer,address:'8.8.8.8'},sdp)); a(!selected(peer,sdp.replace(/[\da-f-]+\.local/,'192.168.1.1')));
-  for(const type of ['relay','srflx'])a(!selected({...masked,type},sdp));
-  for(const address of ['1.2.3.4','2001:db8::1','::ffff:8.8.8.8'])a(!selected({...masked,address},sdp));
-  a(clean(sdp));a.equal(clean(sdp),clean(clean(sdp)));
-  for(const bad of [sdp.replace('typ host','typ relay'),sdp.replace('typ host','typ srflx'),sdp.replace('udp','tcp'),sdp.replace('.local ','.com '),sdp+'m=video 99\r\n',sdp.replace(/[\da-f-]+\.local/,'8.8.8.8')])a.equal(clean(bad),null);
-  console.log('ok: SDP local allowlist, masking, safe media, relay/public rejection');
-  room=(await call('create',owner)).room;a.match(room,/^[a-z]{2,5}-[a-z]{2,5}$/);
-  await call('poll',attacker,{remaining:900000},403);
-  await call('end',attacker,{},403);
-  await call('offer',guest,{sdp},403,'https://invalid.example');
-  await call('offer',guest,{sdp:'text'},400);
-  await call('offer',guest,{sdp,text:'abc'},400);
-  await call('offer',guest,{sdp,password:'s'},400);
-  await call('offer',guest,{sdp});await call('offer',guest,{sdp});
-  const {offers}=await call('poll',owner,{remaining:900000});a.equal(offers.length,1);
-  const id=offers[0].id;
-  await call('answer',attacker,{id,sdp},403);
-  await call('answer',owner,{id,sdp});
-  a.deepEqual(await call('take',attacker),{});
-  a.equal((await call('take',guest)).sdp,clean(sdp));
-  time+=41000;a.deepEqual(await call('take',guest),{});
-  console.log('ok: two-way handshake, owner permissions, origin, token isolation, 40s signal expiry');
-  time+=858999;await call('poll',owner,{remaining:1});time++;await call('offer',guest,{sdp},410);
-  room=(await call('create',owner)).room;time+=780000;await call('poll',owner,{remaining:900000});time+=130000;
-  await call('offer',guest,{sdp});await call('end',owner);await call('offer',guest,{sdp},410);
-  console.log('ok: passive polling expires after 15 min, activity extension, destroy');
-  for(let j=0;j<80;j++){
-    if(j%15===0)time+=61000;
-    a.match((await call('create',secret())).room,/^[a-z]{2,5}-[a-z]{2,5}$/);
-  }
-  console.log('ok: 80 room names');
-})().catch(e=>{console.error(e);process.exit(1)})
+'use strict';
+const a = require('node:assert/strict');
+const Module = require('node:module');
+const native = Module._load;
+const map = new Map();
+let clock = 1800000000000;
+Date.now = () => clock;
+const cache = {
+  get: async k => map.get(k)?.until > clock ? structuredClone(map.get(k).value) : null,
+  set: async (k,value,{ttl}) => map.set(k,{value:structuredClone(value),until:clock+ttl*1000}),
+  delete: async k => map.delete(k)
+};
+Module._load = (p,...rest) => p==='@vercel/functions' ? {getCache:()=>cache} : native(p,...rest);
+const handler = require('../../api/clip');
+Module._load = native;
+const root = 'https://go.karik.wang';
+const request = async (name='',data=null,cookie='',query={},expected=200,more={}) => {
+  const h = {};
+  const res = {setHeader(k,v){h[k.toLowerCase()]=v},end(content){this.html=content}};
+  const headers = {host:'go.karik.wang','x-vercel-forwarded-for':'test',
+    'content-type':'application/x-www-form-urlencoded', cookie,...more};
+  await handler({headers,query:{...query,note:name},method:data?'POST':'GET',body:data},res);
+  a.equal(res.statusCode,expected,JSON.stringify([res.statusCode,expected,name,data?.op,res.html.slice(-200)]));
+  a.match(h['cache-control'],/no-store/);
+  return {headers:h,cookie:h['set-cookie']?.split(';')[0],location:h.location,html:res.html,
+    version:/name="version" value="(\w+)"/.exec(res.html)?.[1]};
+};
+const create = async (text,password='') => {
+  const r=await request('',null,'',{},303);
+  a.match(r.location,/^\/[a-z]{2,5}-[a-z]{3}-[a-z]{2,5}$/);
+  a.match(r.headers['set-cookie'],/HttpOnly; SameSite=Lax; Secure/);
+  const name=r.location.slice(1),cookie=r.cookie;
+  const editor=await request(name,null,cookie);
+  const saved=await request(name,{op:'save',text,password,version:editor.version},cookie,{},303);
+  a.equal(saved.location,r.location);
+  return {name,cookie};
+};
+module.exports={request,create,cache,map,advance:n=>clock+=n,root};
+if (require.main===module) (async()=>{
+  const arrival=await request('',null,'',{},303);
+  const room=arrival.location.slice(1);
+  const welcome=await request(room,null,arrival.cookie);
+  a.match(welcome.html,/服务器暂存/);
+  a.doesNotMatch(welcome.html,/输入短码|WebRTC|局域网/);
+  await request(room,{op:'save',version:welcome.version,text:' '},'',{},400);
+  await request(room,{op:'save',text:'文'.repeat(60001)},'',{},413);
+  const {name,cookie}=await create('链接\r\nhttps://karik.wang/?a=1&b=2。\n<script>bad()</script>');
+  const first=await request(name);
+  a.match(first.html,/链接\n<a rel/);
+  a.match(first.html,/href="https:\/\/karik.wang\/\?a=1&amp;b=2"/);
+  a.match(first.html,/&lt;script&gt;bad\(\)&lt;\/script&gt;/);
+  a.doesNotMatch(first.html,/立即销毁|<script>bad|WebRTC/);
+  a.match(first.html,/data:image\/png;base64,/);
+  await request('red-fox',null,'',{},404);
+  const {version}=await request(name,{op:'edit'},'',{});
+  a.ok(version);
+  await request(name,{op:'destroy',version},'',{},403);
+  await request(name,{op:'save',text:'test',version},cookie,{},403,{origin:'https://other.test'});
+  await request(name,{op:'save',text:'test',version,password:'lock'},'',{},403);
+  await request(name,{op:'save',text:'第二台回复',version},'',{},303);
+  const conflict=await request(name,{op:'save',text:'未覆盖',version},cookie,{},409);
+  a.match(conflict.html,/未覆盖/);
+  const owner=await request(name,null,cookie);
+  a.match(owner.html,/第二台回复/);
+  a.match(owner.html,/立即销毁/);
+  const confirm=await request(name,{op:'confirm'},cookie,{});
+  await request(name,{op:'destroy',version:confirm.version},cookie);
+  await request(name,null,cookie,{},410);
+  a.ok(!map.has('note:'+name));
+  console.log('Passed: forms, link safety, QR, address-bar URL, cookie-free sharing, owner-only controls, stale saves, delete');
+
+  const secure=await create('protected-message','temporary-test');
+  const gate=await request(secure.name);
+  a.doesNotMatch(gate.html,/protected-message|temporary-test/);
+  a.doesNotMatch(JSON.stringify(map.get('note:'+secure.name)),/temporary-test/);
+  await request(secure.name,{op:'unlock',password:'incorrect'},'',{},403);
+  const guest=await request(secure.name,{op:'unlock',password:'temporary-test'},'',{},200);
+  a.match((await request(secure.name,null,guest.cookie)).html,/protected-message/);
+  const change=async fields=>{
+    const update=await request(secure.name,{op:'edit'},secure.cookie,{});
+    await request(secure.name,{op:'save',version:update.version,text:'protected-message',...fields},secure.cookie,{},303);
+  };
+  await change({password:'another-test'});
+  a.doesNotMatch((await request(secure.name,null,guest.cookie)).html,/protected-message/);
+  await change({remove:'1'});
+  a.match((await request(secure.name)).html,/protected-message/);
+  console.log('Passed: private note, invalid password, password rotation and removal');
+
+  const idle=await create('test:15 minutes');
+  clock+=899999;
+  a.match((await request(idle.name)).html,/test:15 minutes/);
+  clock+=899999;
+  a.ok(await cache.get('note:'+idle.name));
+  clock+=1;
+  await request(idle.name,null,idle.cookie,{},410);
+  const locked=await create('hidden','expire');
+  clock+=500000;
+  await request(locked.name,{op:'unlock',password:'wrong'},'',{},403);
+  clock+=400000;
+  await request(locked.name,null,'',{},410);
+  const stale=await create('not readable after its deadline');
+  map.get('note:'+stale.name).until+=50000;
+  clock+=900000;
+  await request(stale.name,null,'',{},410);
+  console.log('Passed: sliding 15-minute TTL, rejected access does not renew, stale cache denied');
+})().catch(e=>{console.error(e);process.exitCode=1});

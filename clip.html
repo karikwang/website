@@ -1,76 +1,8 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="robots" content="noindex,nofollow,noarchive">
-<meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
-<title>剪贴板 · Karik</title>
-<link rel="icon" href="/clip-assets/paper.svg">
-<link rel="stylesheet" href="/clip-assets/style.css?v=7">
-<script defer src="/clip-assets/qr.js"></script>
-<script defer src="/clip-assets/wire.js?v=6"></script>
-<script defer src="/clip-assets/app.js?v=7"></script>
-</head>
-<body>
-<svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2.5"/><path d="M15 5V4.8A1.8 1.8 0 0 0 13.2 3H5a2 2 0 0 0-2 2v8.2A1.8 1.8 0 0 0 4.8 15H5"/></symbol>
-<symbol id="i-paste" viewBox="0 0 24 24"><rect x="8" y="2.5" width="8" height="5" rx="2"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 12h6M9 16h4"/></symbol>
-<symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14.5v2"/></symbol>
-<symbol id="i-open" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 7.9-1M12 14.5v2"/></symbol>
-<symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="8"/><path d="M9.5 2h5M12 9v5l3 1.5M18 7l2-2"/></symbol>
-<symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M5.5 6l1 13a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2l1-13M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m-6 5v5m4-5v5"/></symbol>
-<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18L18 6"/></symbol>
-<symbol id="i-go" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
-</svg>
-<main>
-<header>
-  <div class="brand"><img src="/clip-assets/paper.svg" width="38" height="38" alt=""><h1>剪贴板</h1></div>
-  <nav><button id="lock" hidden><svg><use href="#i-open"/></svg><span>设置密码</span></button>
-  <button id="join"><span>加入</span><svg><use href="#i-go"/></svg></button></nav>
-</header>
-<section id="board" hidden>
-  <div class="sheet">
-    <textarea id="text" maxlength="100000" placeholder="输入或粘贴文字，连接后自动同步…" aria-label="共享文字" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" translate="no" dir="auto"></textarea>
-    <div class="actions">
-      <button id="paste"><svg><use href="#i-paste"/></svg>粘贴</button>
-      <button id="clear" disabled>清空</button>
-      <span id="size"></span>
-      <button id="copy" class="primary" disabled><svg><use href="#i-copy"/></svg>复制全文</button>
-    </div>
-    <div class="connect">
-      <button id="qr" aria-label="放大二维码"><canvas width="259" height="259"></canvas></button>
-      <div class="share">
-        <div class="presence"><i></i><span id="status" role="status">等待连接</span></div>
-        <button id="link" aria-label="复制分享链接"><span></span><svg><use href="#i-copy"/></svg></button>
-        <p>同一局域网内扫码，或打开上方链接</p>
-      </div>
-    </div>
-  </div>
-  <p id="warning" role="status" hidden></p>
-  <footer>
-    <div><svg><use href="#i-timer"/></svg><span><time id="timer" title="闲置 15 分钟后自动销毁">15:00</time> 后自动销毁</span><span id="keep">请保持本页打开</span></div>
-    <button id="end"><svg><use href="#i-trash"/></svg><span>立即销毁</span></button>
-  </footer>
-</section>
-<section id="notice" class="sheet center" role="status">
-  <h2 id="heading">正在创建剪贴板…</h2><p id="detail"></p>
-  <div id="connecting" aria-live="off" hidden></div>
-  <div class="buttons"><button id="retry" hidden>重新连接</button><a class="primary" href="/clip" id="new" hidden>新建剪贴板</a></div>
-  <noscript>请打开 JavaScript 后重试。</noscript>
-</section>
-<dialog id="panel" aria-labelledby="title">
-  <div class="panel-head"><h2 id="title"></h2><button id="cancel" aria-label="关闭"><svg><use href="#i-x"/></svg></button></div>
-  <p id="hint"></p>
-  <form autocomplete="off">
-    <input id="field" autocomplete="off" autocapitalize="off" spellcheck="false" aria-labelledby="title">
-    <div id="error" role="alert"></div>
-    <div class="buttons"><button type="button" id="secondary"></button><button class="primary" id="submit"></button></div>
-  </form>
-  <canvas id="large" hidden></canvas>
-</dialog>
-<div id="toast" role="status" hidden></div>
-</main>
-</body>
+<head><meta charset="utf-8"><title>剪贴板 · Karik</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="0;url=/clip"></head>
+<body><a href="/clip">打开剪贴板</a></body>
 </html>

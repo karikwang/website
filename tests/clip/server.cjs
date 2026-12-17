@@ -21,7 +21,10 @@ if(require.main===module)(async()=>{
   for(const addr of ['172.32.0.2','172.15.1.1','www.example.org','127.0.0.1','0.0.0.0','8.8.8.8','10.2.333.0','fd21:127::xxxx','::1','foo.local.test','2001:db8::1'])a.ok(!local(addr),addr);
   const masked={type:'host',port:50994,address:'private-label'};
   a(selected(masked,sdp)); a(!selected({...masked,port:4454},sdp)); a(!selected(masked,sdp.replace('.local ','.org ')));
-  for(const type of ['relay','srflx','prflx'])a(!selected({...masked,type},sdp));
+  const peer={...masked,type:'prflx'};
+  a(selected(peer,sdp));a(!selected({...peer,port:44},sdp));
+  a(!selected({...peer,address:'8.8.8.8'},sdp)); a(!selected(peer,sdp.replace(/[\da-f-]+\.local/,'192.168.1.1')));
+  for(const type of ['relay','srflx'])a(!selected({...masked,type},sdp));
   for(const address of ['1.2.3.4','2001:db8::1','::ffff:8.8.8.8'])a(!selected({...masked,address},sdp));
   a(clean(sdp));a.equal(clean(sdp),clean(clean(sdp)));
   for(const bad of [sdp.replace('typ host','typ relay'),sdp.replace('typ host','typ srflx'),sdp.replace('udp','tcp'),sdp.replace('.local ','.com '),sdp+'m=video 99\r\n',sdp.replace(/[\da-f-]+\.local/,'8.8.8.8')])a.equal(clean(bad),null);

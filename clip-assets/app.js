@@ -200,7 +200,10 @@ function attach(p,dc) {
       if(!ClipWire.selected(c,description)) {
         const which=localSide?'本机':'对方';
         const label=c.address?.includes(':')?'IPv6 地址':/^[0-9.]+$/.test(c.address)?'IPv4 地址':'连接路径';
-        return drop(p,'无法确认'+which+'的'+label+'属于局域网。请检查本地网络权限或 VPN 设置。');
+        const category=['host','prflx'].includes(c.type)?c.type:'other';
+        const match=description?.includes(' '+c.port+' typ host');
+        const code=category+' / '+(match?'local':c.port?'unmatched':'masked');
+        return drop(p,'无法确认'+which+'的'+label+'属于局域网。请检查本地网络权限或 VPN 设置。 ('+code+')');
       }
     }
     if(p.noRemoteRoute && !ClipWire.local(pair?.remote?.address))return drop(p,'无法确认对方的本地地址，已停止传输。');

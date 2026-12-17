@@ -51,14 +51,15 @@
     return lines.join('\r\n') + '\r\n';
   }
   // A browser may replace the address in its selected-pair report with a
-  // privacy label. Trust a label only for a host endpoint whose port was in
-  // the already-filtered, private/mDNS description. Never resolve that label.
+  // privacy label. ICE checks can also precede mDNS resolution: in that
+  // case a masked peer-reflexive candidate may match an advertised mDNS
+  // host port. Reject all explicit public addresses and never resolve labels.
   function selected(candidate, description) {
     if (!candidate) return true;
     const {type, address, port} = candidate;
     if (type==='relay' || type==='srflx') return false;
     if (local(address) || address==='::1' || address==='127.0.0.1') return true;
-    if (type!=='host') return false;
+    if (type!=='host' && type!=='prflx') return false;
     if (address && address!=='0.0.0.0' && address!=='::' &&
         (address.includes(':') || /^[\d.]+$/.test(address.trim()))) return false;
     const valid = clean(description);
@@ -66,7 +67,8 @@
     return valid.split('\r\n').some(line=>{
       if (!line.startsWith('a=candidate:')) return false;
       const fields=line.split(' ');
-      return local(fields[4]) && (!port || +fields[5]===port);
+      if (type==='prflx' && !/\.local\.?$/i.test(fields[4])) return false;
+      return local(fields[4]) && (!port || +fields[5]===Number(port));
     });
   }
   const api = {local, clean, selected};

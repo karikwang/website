@@ -50,7 +50,26 @@
     if (!['media','a=ice-pwd','a=ice-ufrag','a=fingerprint','a=sctp-port','a=mid','a=setup'].every(k=>types.has(k))) return null;
     return lines.join('\r\n') + '\r\n';
   }
-  const api = {local, clean};
+  // A browser may replace the address in its selected-pair report with a
+  // privacy label. Trust a label only for a host endpoint whose port was in
+  // the already-filtered, private/mDNS description. Never resolve that label.
+  function selected(candidate, description) {
+    if (!candidate) return true;
+    const {type, address, port} = candidate;
+    if (type==='relay' || type==='srflx') return false;
+    if (local(address) || address==='::1' || address==='127.0.0.1') return true;
+    if (type!=='host') return false;
+    if (address && address!=='0.0.0.0' && address!=='::' &&
+        (address.includes(':') || /^[\d.]+$/.test(address.trim()))) return false;
+    const valid = clean(description);
+    if (!valid) return false;
+    return valid.split('\r\n').some(line=>{
+      if (!line.startsWith('a=candidate:')) return false;
+      const fields=line.split(' ');
+      return local(fields[4]) && (!port || +fields[5]===port);
+    });
+  }
+  const api = {local, clean, selected};
   if (typeof module !== 'undefined') module.exports = api;
   else root.ClipWire = api;
 })(typeof window === 'undefined' ? null : window);

@@ -195,11 +195,12 @@ function attach(p,dc) {
     for (const c of [pair?.local,pair?.remote]) {
       if(!c)continue;
       if(c.type==='relay' || c.type==='srflx')return drop(p,'检测到非直连路径，已停止传输。');
-      const addr=c.address;
-      if(addr && addr!=='0.0.0.0' && addr!=='::' && addr!=='::1' && addr!=='127.0.0.1' && !ClipWire.local(addr)) {
-        const which=c===pair.local?'本机':'对方';
-        const kind=addr.includes(':')?'IPv6':/^[0-9.]+$/.test(addr)?'IPv4':'网络';
-        return drop(p,which+'的 '+kind+' 地址不在允许的本地范围内。请检查网络或 VPN 设置。');
+      const localSide = c===pair.local;
+      const description = localSide ? p.pc.localDescription?.sdp : p.remoteSDP;
+      if(!ClipWire.selected(c,description)) {
+        const which=localSide?'本机':'对方';
+        const label=c.address?.includes(':')?'IPv6 地址':/^[0-9.]+$/.test(c.address)?'IPv4 地址':'连接路径';
+        return drop(p,'无法确认'+which+'的'+label+'属于局域网。请检查本地网络权限或 VPN 设置。');
       }
     }
     if(p.noRemoteRoute && !ClipWire.local(pair?.remote?.address))return drop(p,'无法确认对方的本地地址，已停止传输。');
@@ -255,7 +256,7 @@ async function answer({id,sdp}) {
   if(!clean)return;
   const p=makePeer(id);
   try {
-    p.noRemoteRoute=!hasRoute(clean);
+    p.remoteSDP=clean;p.noRemoteRoute=!hasRoute(clean);
     await p.pc.setRemoteDescription({type:'offer',sdp:clean});
     const response=await localDescription(p.pc,await p.pc.createAnswer());
     if(alive())await api('answer',{id,sdp:response});
@@ -311,7 +312,7 @@ async function connect() {
     if(result.sdp) {
       const clean=ClipWire.clean(result.sdp,true);
       if(!clean || !hasRoute(clean) && limited) throw new Error('lan');
-      p.noRemoteRoute=!hasRoute(clean);p.answered=true;
+      p.remoteSDP=clean;p.noRemoteRoute=!hasRoute(clean);p.answered=true;
       $('heading').textContent='正在建立局域网连接…';
       $('detail').textContent=limited || p.noRemoteRoute ? '一端未提供本地地址，正在尝试从另一端直连。' : networkHint;
       clearTimeout(p.timeout);

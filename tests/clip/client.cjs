@@ -20,7 +20,7 @@ function page(path){
   },document:{getElementById:$,addEventListener:(e,cb)=>hooks[e]=cb},addEventListener:(e,cb)=>hooks[e]=cb};
  win.window=win;
  // Expose test handles in this isolated VM only. Production assets stay unmodified.
- vm.runInNewContext(source.replace('start();\n})();',`window.test={start,attach,peers,receive,openBoard,flush,poll,activity,alive,get name(){return room},get left(){return remaining()},get stopped(){return stopped},set guest(p){guest=p},get revision(){return revision}, get protected(){return !!passKey}};})();`),win);
+ vm.runInNewContext(source.replace('start();\n})();',`window.test={start,attach,peers,receive,openBoard,flush,poll,activity,alive,routeHelp,showPairing,get name(){return room},get left(){return remaining()},get stopped(){return stopped},set guest(p){guest=p},get revision(){return revision}, get protected(){return !!passKey}};})();`),win);
  return {$,test:win.test,hooks,tick(){clocks.forEach(f=>f())}};
 }
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -34,6 +34,20 @@ function pair(a,b){
 const edit=(p,str)=>{p.$('text').value=str;p.$('text').oninput();p.test.flush()};
 const submit=(p,s)=>{p.$('field').value=s;return p.$('panel').onsubmit({preventDefault(){}})};
 (async()=>{
+ const trial=page('/blue-owl'),ui=trial.test;
+ assert.equal(ui.routeHelp(false,false),null);
+ assert.match(ui.routeHelp(true,false)[0],/这台设备/);
+ assert.match(ui.routeHelp(true,true)[0],/两端/);
+ const pc={id:'host',answered:true,noRemoteRoute:true,pc:{close(){}}};
+ ui.guest=pc;ui.peers.set(pc.id,pc);ui.showPairing(pc);
+ assert.match(trial.$('heading').textContent,/创建端/);
+ assert.match(trial.$('detail').textContent,/扫新码/);
+ assert.match(trial.$('connecting').textContent,/15 秒/);
+ advance(14001);trial.tick();assert.match(trial.$('connecting').textContent,/1 秒/);
+ advance(999);trial.tick();
+ assert(ui.stopped && trial.$('connecting').hidden && !trial.$('retry').hidden);
+ assert.match(trial.$('heading').textContent,/创建端/);
+ console.log('ok: host, guest and both-side hints, countdown and timeout on resume');
  let a=page('/clip');await a.test.start();let b=page('/'+a.test.name);
  assert.equal(a.test.left,900000);
  const long='飞行🍐\n'.repeat(18000);

@@ -8,10 +8,10 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>剪贴板 · Karik</title>
 <link rel="icon" href="/clip-assets/paper.svg">
-<link rel="stylesheet" href="/clip-assets/style.css?v=6">
+<link rel="stylesheet" href="/clip-assets/style.css?v=7">
 <script defer src="/clip-assets/qr.js"></script>
 <script defer src="/clip-assets/wire.js?v=6"></script>
-<script defer src="/clip-assets/app.js?v=6"></script>
+<script defer src="/clip-assets/app.js?v=7"></script>
 </head>
 <body>
 <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -56,6 +56,7 @@
 </section>
 <section id="notice" class="sheet center" role="status">
   <h2 id="heading">正在创建剪贴板…</h2><p id="detail"></p>
+  <div id="connecting" aria-live="off" hidden></div>
   <div class="buttons"><button id="retry" hidden>重新连接</button><a class="primary" href="/clip" id="new" hidden>新建剪贴板</a></div>
   <noscript>请打开 JavaScript 后重试。</noscript>
 </section>

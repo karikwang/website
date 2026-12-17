@@ -56,6 +56,7 @@ time{font-variant-numeric:tabular-nums}
 h2{font-size:19px;font-weight:600}
 .center{text-align:center;padding:clamp(60px,16vh,130px) 20px}
 .center p:not(:empty){margin:12px auto 0;max-width:380px;line-height:1.8;font-size:14px}
+#connecting{margin-top:16px;font-size:13px;color:var(--sub);font-variant-numeric:tabular-nums}
 .buttons{justify-content:flex-end;gap:8px;margin-top:20px}
 .center .buttons{justify-content:center}
 dialog{width:min(370px,calc(100vw - 32px));padding:19px 24px 24px;color:var(--ink);box-shadow:0 15px 80px #0002}

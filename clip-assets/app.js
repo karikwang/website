@@ -12,7 +12,12 @@ const unhex = s => Uint8Array.from(s.match(/../g),x=>parseInt(x,16));
 const delay = ms => new Promise(done=>setTimeout(done,ms));
 const peers = new Map();
 let limited=false, connectionHint='';
-const localHint='浏览器未提供本地地址。请确认允许访问本地网络，或换用其他浏览器。';
+const localHint='本机浏览器没有提供局域网地址。建议先复制文字，用另一款浏览器打开 karik.wang/clip 重新创建，再扫新码。';
+const braveHint='Brave 的「禁用无代理的 UDP」会限制局域网直连。无需更改隐私设置，可以先复制文字，换个浏览器打开 karik.wang/clip 重新创建。';
+const creatorHint='请在创建剪贴板的设备上换个浏览器打开 karik.wang/clip，重新创建后扫新码。';
+const joinerHint='请在这台设备上换个浏览器打开同一条分享链接。创建页可以保留。';
+const bothHint='请先在创建端换个浏览器打开 karik.wang/clip，再用另一款浏览器打开新的分享链接。';
+const hostWarning=()=>window.navigator?.brave ? braveHint : localHint;
 const networkHint='请连接同一局域网，保持创建页在前台。访客 Wi-Fi 可能会阻止设备互访。';
 const failHint='文字没有经过公网中转。';
 const hasRoute=sdp=>sdp?.includes('a=candidate:');
@@ -30,7 +35,7 @@ function toast(message) {
 function status() {
   const total = [...peers.values()].filter(p=>p.auth).length;
   $('status').textContent = total ? '已连接 · '+(host ? total+1 : guest?.count || 2)+' 台设备'
-    : unavailable ? '正在恢复配对服务…' : '等待连接';
+    : unavailable ? '正在恢复配对服务…' : host && limited ? '此浏览器未提供局域网地址' : '等待连接';
   $('status').parentElement.classList.toggle('online',total>0);
   $('warning').hidden = !connectionHint || total>0;
   $('warning').textContent=connectionHint;
@@ -41,10 +46,37 @@ function status() {
 }
 function showNotice(title, detail='', retry=false, fresh=false) {
   boardOpen = false;
+  $('connecting').hidden=true;
   $('board').hidden = true; $('notice').hidden = false;
   $('heading').textContent = title; $('detail').textContent = detail;
   $('retry').hidden = !retry; $('new').hidden = !fresh;
   status();
+}
+// Report what each endpoint advertised, without inferring the other browser's
+// brand or recommending a global change to its privacy settings.
+function routeHelp(here,there) {
+  if(here && there)return ['两端都未提供局域网地址',bothHint];
+  if(there)return ['创建端未提供局域网地址',creatorHint];
+  if(here)return ['这台设备未提供局域网地址',joinerHint];
+  return null;
+}
+function showPairing(p) {
+  const help=routeHelp(limited,p.noRemoteRoute);
+  showNotice(...(help || ['正在建立局域网连接…',networkHint]));
+  p.waitUntil=Date.now()+15000;
+  updatePairing(p);
+}
+function updatePairing(p) {
+  if(!p?.waitUntil || stopped || boardOpen || challenge)return;
+  const seconds=Math.max(0,Math.ceil((p.waitUntil-Date.now())/1000));
+  const label=p.checked ? '已直连，等待创建端确认' : '正在尝试直连';
+  $('connecting').hidden=false;
+  $('connecting').textContent=seconds ? label+' · 剩余 '+seconds+' 秒' : '等待创建端响应…';
+  if(seconds===0 && !p.checked)drop(p);
+  else if(seconds===0 && p.checked){
+    $('detail').textContent='已建立直连，但还未收到内容。请确认创建页在前台，或重新连接。';
+    $('retry').hidden=false;
+  }
 }
 function update() {
   $('clear').disabled = $('copy').disabled = !text.value;
@@ -61,6 +93,7 @@ function draw(canvas,scale) {
 }
 function openBoard() {
   if(stopped || boardOpen) return;
+  $('connecting').hidden=true;
   boardOpen=true;
   $('board').hidden = false; $('notice').hidden = true;
   url=location.origin+'/'+room;
@@ -93,6 +126,7 @@ function alive() {
   return !stopped;
 }
 function tick() {
+  if(!host)updatePairing(guest);
   if(!alive() || !deadline) return;
   const n=Math.ceil(remaining()/1000);
   $('timer').textContent=[Math.floor(n/60),n%60].map(x=>String(x).padStart(2,'0')).join(':');
@@ -154,12 +188,15 @@ function drop(p,reason='') {
   p.pc.close();
   if(stopped) return;
   if(!host && !p.checked) {
+    const help=routeHelp(limited,p.noRemoteRoute);
+    if(p.answered && help)return stop(help[0],help[1],true);
     if(reason)return stop('没有建立局域网连接',reason,true);
     if(!p.answered)return stop('创建页没有响应',networkHint,true);
-    if(limited || p.noRemoteRoute)return stop('浏览器未提供局域网地址','请检查两端浏览器的本地网络权限，或换用其他浏览器重试。',true);
     return stop('设备之间无法直连',networkHint+failHint,true);
   }
-  if(host && !p.checked && !limited)connectionHint=reason || '有设备未能直连。'+networkHint;
+  if(host && !p.checked && !limited)connectionHint=p.noRemoteRoute
+    ? '加入端未提供局域网地址。请在那台设备上换个浏览器打开同一条链接。'
+    : reason || '有设备未能直连。'+networkHint;
   if(!host) return stop('连接已断开','请确认创建页仍然打开，且两台设备在同一局域网内。',true);
   status(); broadcast({type:'count',n:count()});
 }
@@ -244,10 +281,10 @@ async function checkLan() {
     pc.createDataChannel('clip');
     const local=await localDescription(pc,await pc.createOffer());
     limited=!hasRoute(local);
-    if(limited) connectionHint=localHint;
+    if(limited) connectionHint=hostWarning();
   } catch {
     limited=true;
-    connectionHint=localHint;
+    connectionHint=hostWarning();
   } finally {
     pc.close();
     if(alive())status();
@@ -262,6 +299,10 @@ async function answer({id,sdp}) {
     p.remoteSDP=clean;p.noRemoteRoute=!hasRoute(clean);
     await p.pc.setRemoteDescription({type:'offer',sdp:clean});
     const response=await localDescription(p.pc,await p.pc.createAnswer());
+    limited=!hasRoute(response);
+    if(limited)connectionHint=hostWarning();
+    else if(connectionHint===hostWarning())connectionHint='';
+    status();
     if(alive())await api('answer',{id,sdp:response});
     if(p.noRemoteRoute && !hasRoute(response))drop(p);
   } catch(err){
@@ -297,7 +338,7 @@ async function connect() {
   const p=guest=makePeer('host');
   const sdp=await localDescription(p.pc,await p.pc.createOffer());
   limited=!hasRoute(sdp);
-  if(limited)$('detail').textContent='浏览器未提供局域网地址，正在尝试连接对方的本地地址。';
+  if(limited)$('detail').textContent='这台设备未提供局域网地址，正在等待创建端回应。';
   for(let i=0; i<28 && alive(); i++){
     if(i%7===0) {
       // Brief read-after-write misses can happen on a freshly created room.
@@ -314,10 +355,10 @@ async function connect() {
     const result=await api('take');
     if(result.sdp) {
       const clean=ClipWire.clean(result.sdp,true);
-      if(!clean || !hasRoute(clean) && limited) throw new Error('lan');
+      if(!clean)throw new Error('lan');
       p.remoteSDP=clean;p.noRemoteRoute=!hasRoute(clean);p.answered=true;
-      $('heading').textContent='正在建立局域网连接…';
-      $('detail').textContent=limited || p.noRemoteRoute ? '一端未提供本地地址，正在尝试从另一端直连。' : networkHint;
+      if(limited && p.noRemoteRoute)return drop(p);
+      showPairing(p);
       clearTimeout(p.timeout);
       p.timeout=setTimeout(()=>drop(p),15000);
       await p.pc.setRemoteDescription({type:'answer',sdp:clean});
@@ -376,6 +417,7 @@ async function fromGuest(p,m) {
 }
 let inFlight=0,dirty=false,conflict=null;
 function fromHost(p,m) {
+  if(m.type==='lock' || m.type==='ready')p.waitUntil=0;
   if(m.type==='end')return stop();
   if(m.type==='limit')return stop('密码尝试次数过多','请确认密码后重新连接。',true);
   if(m.type==='lock') {

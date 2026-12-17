@@ -50,3 +50,8 @@ textarea { height: 16em; height: 43vh; min-height: 9em; resize: vertical }
  .share img { float: none; display: block; margin: 0 auto 8px }
 }
 .js { display: none }
+
+.copy-probe { position: fixed; top: 0; left: 0; width: 1px; height: 1px; min-height: 0; opacity: 0; padding: 0; border: 0; pointer-events: none }
+.copy-help { clear: both; padding-top: 10px; color: #303744; font-size: 15px }
+.copy-help textarea { min-height: 0; height: 5.5em; margin-top: 6px; font-size: 16px; padding: 8px; -webkit-user-select: text; user-select: text }
+@media (max-width: 355px) { h1 { font-size: 18px } }

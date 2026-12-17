@@ -1,6 +1,7 @@
 'use strict';
 const a = require('node:assert/strict');
 const fs = require('node:fs');
+require('./copy.cjs');
 const {request} = require('./server.cjs');
 const matrix = require('../../lib/clip/qr');
 const {inflateSync} = require('node:zlib');
@@ -23,6 +24,8 @@ function readForm(html,op) {
   const startURL=await request('',null,'',{},303);
   const name=startURL.location.slice(1);
   const home=plain((await request(name)).html);
+  a.match(home,/<title>Kindle 云剪贴板 · Karik<\/title>/);
+  a.match(home,/Kindle 云剪贴板<\/h1>/);
   const start=readForm(home,'save');
   a.equal(start.path,'/'+name);
   a.doesNotMatch(home,/输入短码|name="open"/);
@@ -32,6 +35,7 @@ function readForm(html,op) {
   const saved=await request(name,{...start.values,text:startText},'',{},303);
   a.equal(saved.location,startURL.location);
   const display=plain((await request(name)).html);
+  a.match(display,/Kindle 云剪贴板<\/h1>/);
   a.match(display,/测试 Kindle/);
   a.match(display,/href="https:\/\/karik.wang\/clip"/);
   a.doesNotMatch(display,/WebRTC|canvas|WebSocket|onclick|<script|正在建立/);

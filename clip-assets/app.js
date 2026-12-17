@@ -11,7 +11,10 @@ const random = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 const unhex = s => Uint8Array.from(s.match(/../g),x=>parseInt(x,16));
 const delay = ms => new Promise(done=>setTimeout(done,ms));
 const peers = new Map();
-let limited=false;
+let limited=false, connectionHint='';
+const localHint='浏览器未提供本地地址。请确认允许访问本地网络，或换用其他浏览器。';
+const networkHint='请连接同一局域网，保持创建页在前台。访客 Wi-Fi 可能会阻止设备互访。';
+const failHint='文字没有经过公网中转。';
 const hasRoute=sdp=>sdp?.includes('a=candidate:');
 let secret, room = host ? '' : route, url, deadline = 0, stopped = false, unavailable = false;
 let boardOpen = false, passKey, salt, guest, challenge, toastTimer, pollTimer, saveTimer;
@@ -29,7 +32,8 @@ function status() {
   $('status').textContent = total ? '已连接 · '+(host ? total+1 : guest?.count || 2)+' 台设备'
     : unavailable ? '正在恢复配对服务…' : '等待连接';
   $('status').parentElement.classList.toggle('online',total>0);
-  $('warning').hidden = !limited || total>0;
+  $('warning').hidden = !connectionHint || total>0;
+  $('warning').textContent=connectionHint;
   $('lock').hidden = !host || !boardOpen;
   $('lock').classList.toggle('protected',!!passKey);
   $('lock').querySelector('span').textContent = passKey ? '已设密码' : '设置密码';
@@ -73,7 +77,7 @@ function wipe() {
 function stop(title='剪贴板已销毁',detail='文字已从此页面清除。',retry=false) {
   if(stopped) return;
   stopped=true;
-  clearTimeout(pollTimer);
+  clearTimeout(pollTimer);clearTimeout(touchTimer);
   if(host && room) {
     for(const p of peers.values()) send(p,{type:'end'});
     api('end').catch(()=>{});
@@ -149,7 +153,12 @@ function drop(p) {
   clearTimeout(p.timeout);
   p.pc.close();
   if(stopped) return;
-  if(!host && !p.checked) return stop('无法建立局域网连接','请确认创建页仍在前台，并允许浏览器访问本地网络。也可以在 Safari 或 Chrome 中打开链接。',true);
+  if(!host && !p.checked) {
+    if(!p.answered)return stop('创建页没有响应',networkHint,true);
+    if(limited || p.noRemoteRoute)return stop('浏览器未提供局域网地址','请检查两端浏览器的本地网络权限，或换用其他浏览器重试。',true);
+    return stop('设备之间无法直连',networkHint+failHint,true);
+  }
+  if(host && !p.checked && !limited)connectionHint='有设备未能直连。'+networkHint;
   if(!host) return stop('连接已断开','请确认创建页仍然打开，且两台设备在同一局域网内。',true);
   status(); broadcast({type:'count',n:count()});
 }
@@ -172,6 +181,7 @@ function attach(p,dc) {
   p.dc=dc;dc.binaryType='arraybuffer';
   dc.onclose=dc.onerror=()=>drop(p);
   dc.onmessage=e=>{
+    if(!(e.data instanceof ArrayBuffer) || e.data.byteLength>12001)return drop(p);
     if(!p.checked) { if(!host && p.early.length<54) p.early.push(e.data); return; }
     try {Promise.resolve(receive(p,e.data)).catch(()=>drop(p));}catch{drop(p);}
   };
@@ -183,7 +193,7 @@ function attach(p,dc) {
     for (const c of [pair?.local,pair?.remote]) {
       if(c && (c.type==='relay' || c.type==='srflx' || c.address && !ClipWire.local(c.address))) return drop(p);
     }
-    if (!hasRoute(p.pc.remoteDescription?.sdp) && !ClipWire.local(pair?.remote?.address)) return drop(p);
+    if (p.noRemoteRoute && !ClipWire.local(pair?.remote?.address)) return drop(p);
     if(!alive() || !peers.has(p.id))return;
     p.checked=true;clearTimeout(p.timeout);
     if(host) authenticate(p);
@@ -221,10 +231,10 @@ async function checkLan() {
     pc.createDataChannel('clip');
     const local=await localDescription(pc,await pc.createOffer());
     limited=!hasRoute(local);
-    if(limited) $('warning').textContent='当前浏览器未提供局域网地址。若连接不上，请用 Safari 或 Chrome 打开本页。';
+    if(limited) connectionHint=localHint;
   } catch {
     limited=true;
-    $('warning').textContent='未找到可用的局域网地址。请检查本地网络权限，或用其他浏览器打开本页。';
+    connectionHint=localHint;
   } finally {
     pc.close();
     if(alive())status();
@@ -236,9 +246,11 @@ async function answer({id,sdp}) {
   if(!clean)return;
   const p=makePeer(id);
   try {
+    p.noRemoteRoute=!hasRoute(clean);
     await p.pc.setRemoteDescription({type:'offer',sdp:clean});
     const response=await localDescription(p.pc,await p.pc.createAnswer());
     if(alive())await api('answer',{id,sdp:response});
+    if(p.noRemoteRoute && !hasRoute(response))drop(p);
   } catch(err){
     if(err.message==='lan')toast('浏览器没有提供局域网地址，请检查本地网络权限');
     drop(p);
@@ -271,15 +283,30 @@ async function connect() {
   showNotice('正在连接 '+room,'请保持创建页打开，并连接到同一局域网。');
   const p=guest=makePeer('host');
   const sdp=await localDescription(p.pc,await p.pc.createOffer());
-  if(!hasRoute(sdp))$('detail').textContent='浏览器未提供局域网地址，正在尝试连接对方的本地地址。';
+  limited=!hasRoute(sdp);
+  if(limited)$('detail').textContent='浏览器未提供局域网地址，正在尝试连接对方的本地地址。';
   for(let i=0; i<28 && alive(); i++){
-    if(i%7===0) await api('offer',{sdp});
+    if(i%7===0) {
+      // Brief read-after-write misses can happen on a freshly created room.
+      try { await api('offer',{sdp}); }
+      catch(e) {
+        if(i!==0 || e.status!==410)throw e;
+        await delay(950);
+        if(!alive())return;
+        await api('offer',{sdp});
+      }
+    }
     await delay(850);
     if(!alive())return;
     const result=await api('take');
     if(result.sdp) {
       const clean=ClipWire.clean(result.sdp,true);
-      if(!clean || !hasRoute(clean) && !hasRoute(sdp)) throw new Error('lan');
+      if(!clean || !hasRoute(clean) && limited) throw new Error('lan');
+      p.noRemoteRoute=!hasRoute(clean);p.answered=true;
+      $('heading').textContent='正在建立局域网连接…';
+      $('detail').textContent=limited || p.noRemoteRoute ? '一端未提供本地地址，正在尝试从另一端直连。' : networkHint;
+      clearTimeout(p.timeout);
+      p.timeout=setTimeout(()=>drop(p),15000);
       await p.pc.setRemoteDescription({type:'answer',sdp:clean});
       return;
     }
@@ -305,6 +332,7 @@ function authenticate(p,bad=false) {
 function accept(p) {
   if(!alive() || !peers.has(p.id))return;
   clearTimeout(p.timeout);p.auth=true;p.nonce=null;
+  if(!limited)connectionHint='';
   deadline=Date.now()+IDLE;
   send(p,{type:'ready',value:text.value,rev:revision,n:count(),left:IDLE});
   broadcast({type:'count',n:count()},p);
@@ -392,10 +420,11 @@ function changed() {
     const since=IDLE-remaining();
     deadline=Date.now()+IDLE;
     if(since>700 || !lastTouch || Date.now()-lastTouch>1000){lastTouch=Date.now();activity();}
+    else {clearTimeout(touchTimer);touchTimer=setTimeout(()=>{if(alive() && boardOpen)broadcast({type:'time',left:remaining()});},350);}
   } else if(editing) activity();
   if(text.value.length===LIMIT)toast('最多可输入 100,000 个字符');
 }
-let lastTouch=0;
+let lastTouch=0, touchTimer;
 text.oninput=changed;
 text.oncompositionstart=()=>{editing=true;};
 text.oncompositionend=()=>{editing=false;changed();};
@@ -542,8 +571,8 @@ async function start(){
   }catch(e){
     if(e.status===410)return stop('剪贴板不存在或已销毁','请检查地址，或让对方重新分享。');
     if(e.status===429)return stop('请求过于频繁','请稍后再试。',true);
-    if(e.message==='lan')return stop('无法建立局域网连接','请允许浏览器访问本地网络，或换用 Safari、Chrome 等浏览器重试。',true);
-    stop(host?'暂时无法创建剪贴板':'未能连接到创建页',host?'请检查网络连接后重试。':'请确认创建页仍然打开，并连接至同一局域网。访客网络可能会阻止设备互访。',true);
+    if(e.message==='lan')return stop('浏览器未提供可用的本地地址','请检查两端浏览器的本地网络权限，或换用其他浏览器重试。',true);
+    stop(host?'暂时无法创建剪贴板':'创建页没有响应',host?'请检查网络连接后重试。':networkHint,true);
   }
 }
 start();

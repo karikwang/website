@@ -8,10 +8,10 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>剪贴板 · Karik</title>
 <link rel="icon" href="/clip-assets/paper.svg">
-<link rel="stylesheet" href="/clip-assets/style.css?v=2">
+<link rel="stylesheet" href="/clip-assets/style.css?v=3">
 <script defer src="/clip-assets/qr.js"></script>
-<script defer src="/clip-assets/wire.js?v=2"></script>
-<script defer src="/clip-assets/app.js?v=2"></script>
+<script defer src="/clip-assets/wire.js?v=3"></script>
+<script defer src="/clip-assets/app.js?v=3"></script>
 </head>
 <body>
 <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -32,7 +32,7 @@
 </header>
 <section id="board" hidden>
   <div class="sheet">
-    <textarea id="text" maxlength="100000" placeholder="在这里输入或粘贴文字…" aria-label="共享文字" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" translate="no" dir="auto"></textarea>
+    <textarea id="text" maxlength="100000" placeholder="输入或粘贴文字，连接后自动同步…" aria-label="共享文字" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" translate="no" dir="auto"></textarea>
     <div class="actions">
       <button id="paste"><svg><use href="#i-paste"/></svg>粘贴</button>
       <button id="clear" disabled>清空</button>
@@ -50,7 +50,7 @@
   </div>
   <p id="warning" role="status" hidden></p>
   <footer>
-    <div><svg><use href="#i-timer"/></svg><span>闲置 <time id="timer">15:00</time> 后销毁</span><span id="keep">请保持本页打开</span></div>
+    <div><svg><use href="#i-timer"/></svg><span><time id="timer" title="闲置 15 分钟后自动销毁">15:00</time> 后自动销毁</span><span id="keep">请保持本页打开</span></div>
     <button id="end"><svg><use href="#i-trash"/></svg><span>立即销毁</span></button>
   </footer>
 </section>

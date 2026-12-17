@@ -4,7 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "test:clip": "node tests/clip/server.cjs && node tests/clip/checkqr.cjs && node tests/clip/client.cjs"
   },
   "repository": {
     "type": "git",

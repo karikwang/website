@@ -103,5 +103,5 @@ input{border:1px solid var(--line);background:var(--tint);border-radius:9px;widt
 
 .temp{position:fixed;top:0;left:0;width:1px;height:1px;opacity:.01;padding:0}
 #warning{margin:14px 5px 0;color:var(--sub);line-height:1.65}
-#warning::before{content:'ⓘ';margin-right:6px;color:var(--accent)}
+#warning:not([hidden])::before{content:'ⓘ';margin-right:6px;color:var(--accent)}
 @media(max-width:390px){.connect{gap:10px}#link{letter-spacing:-.8px}.share p{font-size:11px}}
